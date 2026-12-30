@@ -46,6 +46,7 @@ class RegistryCandidateTest {
         // real canonical app-private path, as the production verifier requires;
         // never weaken its symlink rejection in the isolated test harness.
         val tmp = Files.createTempDirectory(context.cacheDir.canonicalFile.toPath(),"registry-candidate-").toFile().canonicalFile
+        assertEquals(tmp.absoluteFile,tmp.canonicalFile)
         try {
             val archive = File(tmp,"candidate.jdtheme")
             InstrumentationRegistry.getInstrumentation().context.assets.open("registry/candidate.jdtheme").use { input ->
@@ -87,10 +88,11 @@ class RegistryCandidateTest {
             homeRepository=object:HomeRepository {
                 override suspend fun saveRecord(content:String){saved.set(content)}
                 override suspend fun getContentDates()=listOf(today,today.minusDays(1))
-                override suspend fun getDailyDisplay(date:LocalDate)=DailyDisplay(date,listOf(
-                    RecordGroup("09:15",listOf(marker+" multilingual 中文\nsecond line"),RecordSource.REPORT),
-                    RecordGroup("10:30",listOf("Pending fixture"),RecordSource.STAGING)
-                ))
+                override suspend fun getDailyDisplay(date:LocalDate)=DailyDisplay(date,
+                    if(date==today) listOf(
+                        RecordGroup("09:15",listOf(marker+" multilingual 中文\nsecond line"),RecordSource.REPORT),
+                        RecordGroup("10:30",listOf("Pending fixture"),RecordSource.STAGING)
+                    ) else listOf(RecordGroup("08:00",listOf("Historical fixture"),RecordSource.REPORT)))
             },
             connectionRepository=object:ConnectionRepository {
                 override val isConnected=connected
