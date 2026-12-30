@@ -138,17 +138,34 @@ class RegistryCandidateTest {
         compose.onNodeWithTag("home-action-manage").assertIsDisplayed()
         compose.onNodeWithTag("home-compose-input").assertIsDisplayed().performTextInput("Registry input")
         compose.onNodeWithTag("home-record").assertIsDisplayed().assertIsEnabled().performClick()
-        compose.waitUntil(10_000){saved.get()=="Registry input"}
+        // The fake repository reports save before HomeViewModel commits the resulting
+        // draft/input state. Wait for both, as the native host interaction test does.
+        compose.waitUntil(10_000){saved.get()=="Registry input" && vm.uiState.value.inputText.isEmpty()}
+        compose.waitForIdle()
         compose.runOnIdle { connected.value=true }
-        // HomeViewModel receives the connection Flow on Dispatchers.IO. Compose idle
-        // does not imply that external Flow has been collected or the topbar redrawn.
-        compose.waitUntil(15_000) {
-            vm.uiState.value.isConnected && runCatching {
-                compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled()
-                true
-            }.getOrDefault(false)
+        // Check the external Flow separately from the rendered native slot. Do not
+        // mask the actual UI assertion in a Boolean timeout: preserve diagnostics.
+        compose.waitUntil(15_000) { vm.uiState.value.isConnected }
+        var lastPushAssertion = ""
+        try {
+            compose.waitUntil(15_000) {
+                try {
+                    compose.onNodeWithTag("home-action-scan").assertIsDisplayed().assertIsEnabled()
+                        .assertContentDescriptionEquals("重新扫码")
+                    compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+                    true
+                } catch (failure: AssertionError) {
+                    lastPushAssertion = failure.message.orEmpty()
+                    false
+                }
+            }
+        } catch (failure: Exception) {
+            throw AssertionError("Connected native topbar did not expose a visible, enabled push action; "+
+                "connected="+vm.uiState.value.isConnected+", pushing="+vm.uiState.value.isPushing+
+                ", inputCleared="+vm.uiState.value.inputText.isEmpty()+", assertion="+lastPushAssertion+
+                "\n"+compose.onRoot(useUnmergedTree=true).printToString(), failure)
         }
-        compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().assertHasClickAction().performClick()
         compose.waitUntil(10_000){pushed.get()>0}
         compose.waitForIdle()
         assertNull("Subsequent dynamic rendering failed",failed.get())
