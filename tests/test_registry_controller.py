@@ -124,9 +124,28 @@ class ApprovalTest(unittest.TestCase):
 
 class ControllerGates(unittest.TestCase):
     def test_policy_production_off(self):
+        # A runtime switch is not a static repository invariant. Exercise the disabled
+        # state with an isolated policy, independently of an approved production PR.
         root=Path(__file__).resolve().parents[1]
-        self.assertFalse(s.read_policy(root)["productionEnabled"])
-        with self.assertRaises(s.GateError):cli.runtime(root,REG)
+        policy=s.read_policy(root)
+        self.assertTrue(policy["requireImmutableReleases"])
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture=Path(tmp)
+            (fixture/"policy.json").write_bytes(s.canonical({**policy,"productionEnabled":False}))
+            self.assertFalse(s.read_policy(fixture)["productionEnabled"])
+            with self.assertRaisesRegex(s.GateError,"production disabled"):
+                cli.runtime(fixture,REG)
+    def test_policy_production_on_still_requires_trusted_main(self):
+        root=Path(__file__).resolve().parents[1]
+        policy=s.read_policy(root)
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture=Path(tmp)
+            (fixture/"policy.json").write_bytes(s.canonical({**policy,"productionEnabled":True}))
+            self.assertTrue(s.read_policy(fixture)["productionEnabled"])
+            with patch.dict(os.environ,{},clear=True),self.assertRaisesRegex(s.GateError,"trusted central main workflow"):
+                cli.runtime(fixture,REG)
+            with patch.dict(os.environ,{"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":REG,"GITHUB_REF":"refs/heads/feature"},clear=True),self.assertRaisesRegex(s.GateError,"trusted central main workflow"):
+                cli.runtime(fixture,REG)
     def test_android_and_authorization_exact_reports(self):
         req={"requestId":"author.simple@1","repositoryId":"456","sourceCommit":SHA,"sourceTag":"v1.0.0","approvedRegistryCommit":HEAD}
         raw=s.canonical(req);receipt={"androidGateSha256":"d"*64}
