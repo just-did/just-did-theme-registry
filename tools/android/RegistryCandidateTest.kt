@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -119,6 +122,7 @@ class RegistryCandidateTest {
             ThemeLayout.check(snapshot.entryJson?:BuiltInTheme.legacyEntry(context),LayoutScope.ENTRY,snapshot.assetDir,v2&&snapshot.entryJson!=null,local.keys),
             HomeVisualStyle.parse(StrictJson.parse(snapshot.homeJson).asJsonObject,dark,resolvedHomeStyle(resolved).bindings(),snapshot.assetDir),
             local,dark)
+        val dismissKeyboard=AtomicReference<(() -> Unit)?>(null)
         val failed=AtomicReference<String?>(null)
         val healthy=AtomicInteger()
         val session=ThemeSession(prepared,1,true,{true},{healthy.incrementAndGet()},{failed.set(it)})
@@ -152,6 +156,12 @@ class RegistryCandidateTest {
                 override suspend fun getReportStatus():Map<LocalDate,Int> = emptyMap()
             })
         compose.setContent {
+            val focusManager=LocalFocusManager.current
+            val keyboard=LocalSoftwareKeyboardController.current
+            SideEffect { dismissKeyboard.set {
+                focusManager.clearFocus(force=true)
+                keyboard?.hide()
+            } }
             MaterialTheme(colorScheme=resolved.colors,typography=resolved.typography,shapes=resolved.shapes){
                 CompositionLocalProvider(LocalThemeSession provides session){
                     Box(Modifier.width(320.dp).fillMaxHeight()){
@@ -180,6 +190,18 @@ class RegistryCandidateTest {
         // draft/input state. Wait for both, as the native host interaction test does.
         compose.waitUntil(10_000){saved.get()=="Registry input" && vm.uiState.value.inputText.isEmpty()}
         compose.waitForIdle()
+        // A user finishes editing and dismisses the keyboard before using the
+        // top toolbar. The isolated Compose test activity can pan the whole root
+        // while the software IME is open (confirmed by negative topbar bounds).
+        // Exercise real focus/IME dismissal, then require a visibly restored scan
+        // control; do not skip the visible/interactive business-action assertions.
+        compose.runOnIdle { requireNotNull(dismissKeyboard.get()).invoke() }
+        waitForNativeAction("offline scan after keyboard dismissal", {
+            "inputCleared="+vm.uiState.value.inputText.isEmpty()
+        }) {
+            compose.onNodeWithTag("home-action-scan").assertIsDisplayed().assertIsEnabled()
+                .assertContentDescriptionEquals("扫码连接").assertHasClickAction()
+        }
         captureUi(dark,"offline")
         compose.runOnIdle { connected.value=true }
         val stateDiagnostic = {
