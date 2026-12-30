@@ -42,7 +42,10 @@ class RegistryCandidateTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun candidate(block: (ThemeSnapshot)->Unit) {
-        val tmp = Files.createTempDirectory(context.cacheDir.toPath(),"registry-candidate-").toFile()
+        // Android may expose cacheDir through /data/user/0, a system alias. Use the
+        // real canonical app-private path, as the production verifier requires;
+        // never weaken its symlink rejection in the isolated test harness.
+        val tmp = Files.createTempDirectory(context.cacheDir.canonicalFile.toPath(),"registry-candidate-").toFile().canonicalFile
         try {
             val archive = File(tmp,"candidate.jdtheme")
             InstrumentationRegistry.getInstrumentation().context.assets.open("registry/candidate.jdtheme").use { input ->
