@@ -68,6 +68,44 @@ class RegistryCandidateTest {
         ThemeRuntimeValidator(DtcgResolver(),context).validate(snapshot)
     }
 
+    // Evidence is written only into the fresh synthetic test target installed by
+    // the registry harness. No system, personal diary or production APP is read.
+    private fun captureUi(dark:Boolean,stage:String) {
+        val prefix="registry-"+(if(dark)"dark" else "light")+"-"+stage
+        runCatching {
+            File(context.filesDir,"$prefix.txt").writeText(
+                compose.onRoot(useUnmergedTree=true).printToString(),Charsets.UTF_8)
+        }.onFailure { android.util.Log.e("RegistryCandidate","Semantics capture failed",it) }
+        runCatching {
+            val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                ?: error("No emulator screenshot")
+            try {
+                File(context.filesDir,"$prefix.png").outputStream().use {
+                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+                }
+            } finally { bitmap.recycle() }
+        }.onFailure { android.util.Log.e("RegistryCandidate","Synthetic screenshot capture failed",it) }
+    }
+
+    private fun waitForNativeAction(label:String,diagnostic:()->String,assertion:()->Unit) {
+        var lastAssertion = ""
+        try {
+            compose.waitUntil(15_000) {
+                try {
+                    assertion()
+                    true
+                } catch (failure: AssertionError) {
+                    lastAssertion = failure.message.orEmpty()
+                    false
+                }
+            }
+        } catch (failure:Throwable) {
+            if(failure !is ComposeTimeoutException && failure !is AssertionError) throw failure
+            throw AssertionError(label+" native action not ready; "+diagnostic()+
+                ", assertion="+lastAssertion, failure)
+        }
+    }
+
     @Test fun light320NativeHomeAndDynamicDiary() = render(false)
     @Test fun dark320NativeHomeAndDynamicDiary() = render(true)
 
@@ -142,29 +180,24 @@ class RegistryCandidateTest {
         // draft/input state. Wait for both, as the native host interaction test does.
         compose.waitUntil(10_000){saved.get()=="Registry input" && vm.uiState.value.inputText.isEmpty()}
         compose.waitForIdle()
+        captureUi(dark,"offline")
         compose.runOnIdle { connected.value=true }
-        // Check the external Flow separately from the rendered native slot. Do not
-        // mask the actual UI assertion in a Boolean timeout: preserve diagnostics.
-        compose.waitUntil(15_000) { vm.uiState.value.isConnected }
-        var lastPushAssertion = ""
-        try {
-            compose.waitUntil(15_000) {
-                try {
-                    compose.onNodeWithTag("home-action-scan").assertIsDisplayed().assertIsEnabled()
-                        .assertContentDescriptionEquals("重新扫码")
-                    compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().assertHasClickAction()
-                    true
-                } catch (failure: AssertionError) {
-                    lastPushAssertion = failure.message.orEmpty()
-                    false
-                }
-            }
-        } catch (failure: Exception) {
-            throw AssertionError("Connected native topbar did not expose a visible, enabled push action; "+
-                "connected="+vm.uiState.value.isConnected+", pushing="+vm.uiState.value.isPushing+
-                ", inputCleared="+vm.uiState.value.inputText.isEmpty()+", assertion="+lastPushAssertion+
-                "\n"+compose.onRoot(useUnmergedTree=true).printToString(), failure)
+        val stateDiagnostic = {
+            "connected="+vm.uiState.value.isConnected+", pushing="+vm.uiState.value.isPushing+
+                ", inputCleared="+vm.uiState.value.inputText.isEmpty()
         }
+        try {
+            // Independent Flow, re-scan and push checks; do not treat state change
+            // alone as evidence of rendered, actionable native business controls.
+            compose.waitUntil(15_000) { vm.uiState.value.isConnected }
+            waitForNativeAction("scan",stateDiagnostic) {
+                compose.onNodeWithTag("home-action-scan").assertIsDisplayed().assertIsEnabled()
+                    .assertContentDescriptionEquals("重新扫码").assertHasClickAction()
+            }
+            waitForNativeAction("push",stateDiagnostic) {
+                compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+            }
+        } finally { captureUi(dark,"connected") }
         compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().assertHasClickAction().performClick()
         compose.waitUntil(10_000){pushed.get()>0}
         compose.waitForIdle()
