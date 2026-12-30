@@ -2,7 +2,7 @@
 
 公开的 JustDid Android 主题规范、开发者/主题登记、可信校验打包及签发发布工作流。主题数据独立维护于各自仓库；本仓不携带主题签名私钥、不执行外部仓代码、不托管正式主题包。Android v1.3.1 / code9、Home Contract 1、Renderer2、DTCG-2025.10 是当前兼容基线。
 
-**当前状态：核心实现候选，生产自动签发默认关闭 `policy.json:productionEnabled=false`。** 管理员完成独立测试、受保护的 main/环境、GitHub App 单仓授权、现有 official-1 密钥与公开 DER 匹配验证之后，才能经受保护 main 的专门审批打开生产能力。任何测试密钥、测试仓或预检结果都不是官方认证。
+**当前状态：核心主链路已通过独立私有验收；生产自动签发仍关闭 `policy.json:productionEnabled=false`。** 一次性私有测试工作流和凭据已退役，保留通用回归测试与真实 Android 门禁。正式受保护环境的专用 GitHub App、official-1 私钥与公开 DER 匹配仍须由管理员配置和验证，之后才能经受保护 main 专门审批开启生产能力。任何测试密钥、测试仓或预检结果都不是官方认证。
 
 ## 仓库规范
 
