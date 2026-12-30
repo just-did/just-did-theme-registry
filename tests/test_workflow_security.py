@@ -96,25 +96,27 @@ class WorkflowSecurityTest(unittest.TestCase):
             for body in re.findall(r"(?m)^        run: \|\n((?:          [^\n]*\n|\n)*)",text):
                 self.assertNotIn("${{",body)
         self.assertNotIn("git push",self.release)
-    def test_new_smokes_are_isolated_and_never_run_for_pr(self):
+    def test_android_and_catalog_are_isolated_and_never_run_for_pr(self):
         android=(ROOT/"android-smoke.yml").read_text(encoding="utf8")
         catalog=(ROOT/"catalog-refresh.yml").read_text(encoding="utf8")
-        pub=(ROOT/"publisher-smoke.yml").read_text(encoding="utf8")
-        for text in (android,catalog,pub):
+        for text in (android,catalog):
             self.assertIn("if: github.ref == 'refs/heads/main'",text)
             self.assertNotIn("pull_request:",text)
             self.assertIn("workflow_dispatch:",text)
         self.assertNotIn("secrets.",android+catalog)
-        self.assertNotIn("contents: write",android+pub)
+        self.assertNotIn("contents: write",android)
         self.assertIn("fixture.registry-smoke",android)
         self.assertIn("tools/android_validate.py",android)
         self.assertIn("testsPassed",android)
         self.assertIn("paths: ['developers/*.json','themes/*.json']",catalog)
         self.assertIn("refresh-catalog",catalog)
-        self.assertIn("environment: theme-test-publishing",pub)
-        self.assertIn("secrets.THEME_TEST_PUBLISHER_APP_PRIVATE_KEY",pub)
-        self.assertNotIn("secrets.THEME_OFFICIAL_PRIVATE_KEY",pub)
-        self.assertNotIn("secrets.THEME_PUBLISHER_APP_PRIVATE_KEY",pub)
-        self.assertIn("tools/integration_smoke.py",pub)
+    def test_one_off_private_acceptance_is_not_in_production_workflows(self):
+        self.assertFalse((ROOT/"publisher-smoke.yml").exists())
+        self.assertFalse((ROOT.parent.parent/"tools/integration_smoke.py").exists())
+        for path in ROOT.glob("*.yml"):
+            text=path.read_text(encoding="utf8")
+            self.assertNotIn("theme-test-publishing",text)
+            self.assertNotIn("THEME_TEST_PUBLISHER_APP_",text)
+            self.assertNotIn("just-did-theme-publisher-test",text)
 if __name__=="__main__":
     unittest.main()

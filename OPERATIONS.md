@@ -16,7 +16,7 @@
 3. 建立 `theme-signing` 与 `theme-publishing` 两个独立 GitHub Environments，只允许 main，要求实际管理员审核；公开仓 Free 支持相关保护能力，但需核验实际规则。生产开关仍关闭。
 4. 组织管理员注册公开（允许外部账号安装）GitHub App，Metadata read / Contents read-write，不启用 webhook、用户 OAuth、Administration 或 Workflows。作者选择指定仓；管理员在发布环境变量配置非秘密 `THEME_PUBLISHER_APP_CLIENT_ID`，直接在该环境 Secret 设置 RSA PEM `THEME_PUBLISHER_APP_PRIVATE_KEY`，无需在仓库或聊天提供。发布器用 RS256 JWT 查询安装后创建限定 repo 的短时 token；结束撤销。
 5. **仅在测试和验收后**，密钥管理员确认先前的 official-1 ECDSA P-256 私钥由本人安全保管，派生 DER 与 `tools/official-1.der` 公开 fingerprint 完全相符；本人直接设置签名环境 Secret `THEME_OFFICIAL_PRIVATE_KEY`。禁止新造 key 冒充 official-1，禁止将 RSA 私钥配置为主题 key；测试密钥必须独立。
-6. 非生产真实验证：独立测试仓、专用 P-256 测试签章、App仅测试仓、CI 实际校验/模拟器/草稿/资产复验等。测试包不用于正式收录或冒充 official-1。实际权限和 APK 兼容通过后，管理员通过受保护 main 单独批准修改生产开关；之后只有获审版本才进入真实签发。
+6. 核验实际非生产验收记录：隔离私有仓已完成专用 P-256 测试签章、App 单仓 token、CI 实际 Android 校验、草稿/资产回读、同包幂等与旧版本拒绝覆盖。一次性烟测工作流与测试凭据已退役，通用测试及 `android-smoke.yml` 保留。测试包不得正式收录或冒充 official-1。正式 App 和官方签名配置实际核验后，管理员通过受保护 main 单独批准修改生产开关；只有获审版本进入真实签发。
 7. 已有 v6 候选原始包后续另行审核，原签名和字节直接上架，不调用新签名器。门户及正式八仓的发布不属于本轮核心候选。
 
 ## 恢复/停签
