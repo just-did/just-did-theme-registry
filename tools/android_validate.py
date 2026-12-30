@@ -53,6 +53,36 @@ def passed_methods(output):
     return sorted(completed)
 
 
+def collect_synthetic_ui_evidence(adb_path, serial, dest, *, runner=subprocess.run):
+    # Only fixed filenames from the verified disposable test target.
+    if not re.fullmatch(r"emulator-\d+",serial):
+        raise ValueError("Explicit disposable emulator required for UI evidence")
+    files=[]
+    for mode in ("light","dark"):
+        for state in ("offline","connected"):
+            for ext in ("txt","png"):
+                name=f"registry-{mode}-{state}.{ext}"
+                try:
+                    p=runner([str(adb_path),"-s",serial,"exec-out","run-as",APP,
+                              "cat","files/"+name],stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                             timeout=15,check=False)
+                    data=p.stdout
+                    if p.returncode or not data or len(data)>8*1024*1024:
+                        continue
+                    if ext=="png" and (not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82")):
+                        continue
+                    if ext=="txt":
+                        data.decode("utf-8",errors="strict")
+                    path=Path(dest)/name
+                    with path.open("xb") as out:
+                        out.write(data)
+                    files.append({"name":name,"sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)})
+                except (OSError,UnicodeError,subprocess.SubprocessError):
+                    # Evidence is diagnostic, never changes test pass/fail or skips cleanup.
+                    continue
+    return files
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--package", required=True, type=Path)
@@ -162,6 +192,8 @@ def main():
     except Exception as exc:
         result.update(status="failed", stage=stage, error=str(exc))
     finally:
+        if stage=="android-instrumentation" and APP in installed:
+            result["syntheticUiEvidence"]=collect_synthetic_ui_evidence(a.adb,a.device,report.parent)
         for package in reversed(installed):
             try:
                 adb("uninstall",package)
