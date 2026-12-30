@@ -40,8 +40,8 @@ def check_repo_arg(repo):
     return repo
 
 def api_for_workflow():
-    token=os.environ.get("GITHUB_TOKEN")
-    need(bool(token),"trusted workflow GITHUB_TOKEN absent")
+    token=os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    need(bool(token),"trusted workflow GitHub token absent")
     return GitHubClient(token)
 
 def runtime(root,repo, *, require_enabled=True):

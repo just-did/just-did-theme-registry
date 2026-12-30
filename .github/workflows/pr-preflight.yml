@@ -1,6 +1,7 @@
 name: Registry PR preflight
 on:
-  pull_request:
+  # Trusted base workflow; no head checkout, secrets, or write permission.
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 permissions:

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
 import registry_sources as s
@@ -49,6 +50,15 @@ def fake_source():
     api.put(f"/repos/{REPO}/git/commits/{SHA}",{"sha":SHA,"tree":{"sha":TREE}})
     api.put(f"/repos/{REPO}/git/trees/{TREE}?recursive=1",{"sha":TREE,"truncated":False,"tree":rows})
     return api,rows
+
+class WorkflowTokenTest(unittest.TestCase):
+    def test_workflow_explicit_gh_token(self):
+        with patch.dict(os.environ, {"GH_TOKEN":"test-token"}, clear=True):
+            self.assertIsInstance(cli.api_for_workflow(),cli.GitHubClient)
+        with patch.dict(os.environ, {"GITHUB_TOKEN":"test-token"}, clear=True):
+            self.assertIsInstance(cli.api_for_workflow(),cli.GitHubClient)
+        with patch.dict(os.environ, {}, clear=True),self.assertRaises(s.GateError):
+            cli.api_for_workflow()
 
 class SourcesTest(unittest.TestCase):
     def test_fixed_source_only_data(self):

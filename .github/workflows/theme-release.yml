@@ -2,7 +2,7 @@ name: Approved theme release
 on:
   push:
     branches: [main]
-    paths: ['requests/**']
+    paths: ['requests/**', '!requests/registrations/**', '!requests/.gitkeep']
   workflow_dispatch:
     inputs:
       request:
@@ -108,12 +108,17 @@ jobs:
           sudo chown "$USER" /dev/kvm
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$JAVA_HOME_21_X64/bin:$PATH"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdk" --list > "$RUNNER_TEMP/sdk-packages"
           platform=android-37
           if grep -Eq '^[[:space:]]*platforms;android-37\.0[[:space:]]' "$RUNNER_TEMP/sdk-packages"; then platform=android-37.0; fi
           "$sdk" --install "platforms;$platform" 'build-tools;36.0.0' 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
           test -s "$ANDROID_HOME/platforms/$platform/android.jar"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          adb version
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name registry-ci --package 'system-images;android-35;google_apis;x86_64'
           mkdir -p evidence
           nohup "$ANDROID_HOME/emulator/emulator" -avd registry-ci -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > evidence/emulator.log 2>&1 &
