@@ -5,5 +5,5 @@
   "themeId": "fixture.registry-smoke",
   "repositoryId": "1517765899",
   "repositoryFullName": "just-did/just-did-theme-template",
-  "description": "Synthetic read-only preflight test only; do not approve, merge, register or publish."
+  "description": "Synthetic read-only preflight test only, second trigger; do not approve, merge, register or publish."
 }
