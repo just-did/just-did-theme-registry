@@ -140,6 +140,14 @@ class RegistryCandidateTest {
         compose.onNodeWithTag("home-record").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(10_000){saved.get()=="Registry input"}
         compose.runOnIdle { connected.value=true }
+        // HomeViewModel receives the connection Flow on Dispatchers.IO. Compose idle
+        // does not imply that external Flow has been collected or the topbar redrawn.
+        compose.waitUntil(15_000) {
+            vm.uiState.value.isConnected && runCatching {
+                compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled()
+                true
+            }.getOrDefault(false)
+        }
         compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(10_000){pushed.get()>0}
         compose.waitForIdle()
