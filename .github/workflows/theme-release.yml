@@ -2,7 +2,7 @@ name: Approved theme release
 on:
   push:
     branches: [main]
-    paths: ['requests/**']
+    paths: ['requests/**', '!requests/registrations/**', '!requests/.gitkeep']
   workflow_dispatch:
     inputs:
       request:
