@@ -27,3 +27,7 @@
 - 草稿与同包可继续，存在不同标签/资产则停止，绝不能 --clobber 或强推 tag。
 - 若 API 成功而 Release 不具备 immutability，记录实际状态，默认不进入 catalog，维护者先处理；由于该设置接口要求 Administration，发布 App 不为它扩权限。
 - 清理本轮专用测试工程只在确认归属后进行，不访问正式用户日报和 APK 签名材料。所有敏感凭据不输出日志。
+
+### Preflight trust boundary
+
+The automatic PR check is advisory and runs the base checkout with read-only permissions and no secrets. The protected main workflow can independently run `Registry PR preflight` via `workflow_dispatch` for a specific open PR number; it fetches the exact PR head and request blob through GitHub API, never executes the PR code. An advisory check or manually dispatched preflight is not signing authorization. The production flow independently requires the actual merged maintainer-approved PR, exact immutable request/commit and live authorization before any secret or target write.

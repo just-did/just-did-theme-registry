@@ -19,21 +19,22 @@ class WorkflowSecurityTest(unittest.TestCase):
         for path in ROOT.glob("*.yml"):
             text=path.read_text(encoding="utf8")
             self.assertNotRegex(text,r"(?m)^\s*(repository_dispatch|workflow_run):")
-            if path.name != "pr-preflight.yml":
-                self.assertNotRegex(text,r"(?m)^\s*pull_request_target:")
+            self.assertNotRegex(text,r"(?m)^\s*pull_request_target:")
             uses=re.findall(r"(?m)^\s*- uses: (\S+)",text)
             self.assertTrue(uses)
             for action in uses:
                 self.assertRegex(action,r"^actions/(checkout|setup-python|upload-artifact|download-artifact)@[0-9a-f]{40}$")
             self.assertEqual(text.count("actions/checkout@"),text.count("persist-credentials: false"))
     def test_pr_only_base_and_no_secrets(self):
-        self.assertIn("pull_request_target:",self.pre)
-        self.assertNotIn("pull_request:",self.pre)
+        self.assertIn("pull_request:",self.pre)
+        self.assertIn("workflow_dispatch:",self.pre)
+        self.assertIn("github.ref == 'refs/heads/main'",self.pre)
+        self.assertIn("PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}",self.pre)
         self.assertIn("contents: read",self.pre)
         self.assertNotIn("environment:",self.pre)
         self.assertNotIn("repository:",self.pre)
         self.assertIn("GH_TOKEN: ${{ github.token }}",self.pre)
-        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}",self.pre)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha || github.sha }}",self.pre)
         self.assertNotIn("head.sha",self.pre)
         self.assertNotIn("secrets.",self.pre)
         self.assertNotIn("contents: write",self.pre)

@@ -1,20 +1,27 @@
 name: Registry PR preflight
 on:
-  # Trusted base workflow; no head checkout, secrets, or write permission.
-  pull_request_target:
+  # Advisory PR feedback. A maintainer may independently dispatch trusted main.
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open PR number to verify from trusted main
+        type: number
+        required: true
 permissions:
   contents: read
   pull-requests: read
 jobs:
   validate:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -23,7 +30,7 @@ jobs:
       - name: Validate metadata with trusted base code
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
           mkdir -p evidence
           python -B tools/registry_cli.py validate-pr --root . --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --report evidence/pr-report.json
