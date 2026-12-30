@@ -1,0 +1,13 @@
+{
+  "recordVersion": 1,
+  "themeId": "justdid.iphone",
+  "kind": "official",
+  "repositoryId": "1518175276",
+  "repositoryOwnerId": "317537264",
+  "repositoryFullName": "just-did/jdat-ios-style",
+  "authorizedDeveloperIds": [
+    "34212276"
+  ],
+  "status": "active",
+  "description": "类似 iOS 的简洁分组、系统蓝和克制圆角；非 Apple 官方主题、与 Apple 无关联。"
+}
