@@ -4,7 +4,7 @@
   "maintainerIds": [
     "34212276"
   ],
-  "productionEnabled": false,
+  "productionEnabled": true,
   "stateBranch": "release-state",
   "androidCommit": "cbbb65646180ea2aefb51c7bf48889594223fac9",
   "requireImmutableReleases": true
