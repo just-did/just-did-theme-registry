@@ -1,0 +1,451 @@
+name: Approved theme release
+on:
+  push:
+    branches: [main]
+    paths: ['requests/**']
+  workflow_dispatch:
+    inputs:
+      request:
+        description: Existing approved request key from main
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: registry-production-release
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      receipt_b64: ${{ steps.approval.outputs.receipt_b64 }}
+      artifact_id: ${{ steps.prepared.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - name: Resolve an approved request (fail closed when production is disabled)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_KEY: ${{ inputs.request || '' }}
+        run: |
+          mkdir -p build/src
+          python -B tools/registry_cli.py resolve-approved --root . --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --request "$REQUEST_KEY" --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_ACTOR_ID" --out build/request.json --source-dir build/src
+      - name: Prepare immutable payload and unsigned Android gate archive
+        run: |
+          python -B tools/package_pipeline.py prepare-official --src build/src --request build/request.json --out build/prepared.zip --metadata build/receipt.json --android-gate-out build/candidate.jdtheme
+      - name: Freeze approval independent of uploaded artifact
+        id: approval
+        run: |
+          printf 'receipt_b64=%s\n' "$(base64 -w0 build/receipt.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: prepared
+        with:
+          name: prepared-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/request.json
+            build/prepared.zip
+            build/receipt.json
+            build/candidate.jdtheme
+          if-no-files-found: error
+          retention-days: 30
+  android:
+    needs: prepare
+    outputs:
+      report_artifact: ${{ steps.android_report.outputs.artifact-id }}
+      report_sha256: ${{ steps.android_digest.outputs.report_sha256 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: trusted
+      - name: Verify independent prepare receipt bytes
+        env:
+          APPROVAL_B64: ${{ needs.prepare.outputs.receipt_b64 }}
+        run: |
+          printf '%s' "$APPROVAL_B64" | base64 --decode > approval.json
+          cmp trusted/receipt.json approval.json
+      - name: Verify gate package matches approval before emulator execution
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib
+          r=json.loads(pathlib.Path('approval.json').read_bytes())
+          assert hashlib.sha256(pathlib.Path('trusted/candidate.jdtheme').read_bytes()).hexdigest()==r['androidGateSha256']
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: just-did/just-did-app
+          ref: cbbb65646180ea2aefb51c7bf48889594223fac9
+          path: pinned-android
+          persist-credentials: false
+      - name: Boot dedicated disposable API35 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --list > "$RUNNER_TEMP/sdk-packages"
+          platform=android-37
+          if grep -Eq '^[[:space:]]*platforms;android-37\.0[[:space:]]' "$RUNNER_TEMP/sdk-packages"; then platform=android-37.0; fi
+          "$sdk" --install "platforms;$platform" 'build-tools;36.0.0' 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
+          test -s "$ANDROID_HOME/platforms/$platform/android.jar"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name registry-ci --package 'system-images;android-35;google_apis;x86_64'
+          mkdir -p evidence
+          nohup "$ANDROID_HOME/emulator/emulator" -avd registry-ci -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > evidence/emulator.log 2>&1 &
+          timeout 300 adb -s emulator-5554 wait-for-device
+          timeout 300 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb -s emulator-5554 shell input keyevent 82
+      - name: Run real Android candidate acceptance gate
+        run: |
+          python -B tools/android_validate.py --package trusted/candidate.jdtheme --android-dir pinned-android --device emulator-5554 --report evidence/android-report.json
+          python - <<'PY'
+          import json,pathlib
+          b=json.loads(pathlib.Path('evidence/android-report.json').read_text())
+          r=json.loads(pathlib.Path('approval.json').read_text())
+          assert b['status']=='passed' and b['testsPassed']==3 and b['packageSha256']==r['androidGateSha256'] and b['androidCommit']=='cbbb65646180ea2aefb51c7bf48889594223fac9'
+          PY
+      - name: Freeze Android report digest independently
+        id: android_digest
+        run: printf 'report_sha256=%s\n' "$(sha256sum evidence/android-report.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: android_report
+        if: always()
+        with:
+          name: android-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 30
+  authorize:
+    needs: [prepare, android]
+    outputs:
+      report_artifact: ${{ steps.auth_report.outputs.artifact-id }}
+      report_b64: ${{ steps.auth_digest.outputs.report_b64 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: theme-publishing
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: trusted
+      - name: Verify independent prepare receipt bytes
+        env:
+          APPROVAL_B64: ${{ needs.prepare.outputs.receipt_b64 }}
+        run: |
+          printf '%s' "$APPROVAL_B64" | base64 --decode > approval.json
+          cmp trusted/receipt.json approval.json
+      - name: Live authorization with per-repository read-only App credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_CLIENT_ID: ${{ vars.THEME_PUBLISHER_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.THEME_PUBLISHER_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${APP_CLIENT_ID:?missing publishing App client ID}" "${APP_PRIVATE_KEY:?missing publishing App secret}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/authorize-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$APP_PRIVATE_KEY" > "$key"
+          unset APP_PRIVATE_KEY
+          mkdir auth
+          python -B tools/registry_cli.py authorize-live --root . --repo "$GITHUB_REPOSITORY" --request trusted/request.json --app-client-id "$APP_CLIENT_ID" --app-private-key "$key" --report auth/auth.json
+      - name: Freeze live authorization independently
+        id: auth_digest
+        run: printf 'report_b64=%s\n' "$(base64 -w0 auth/auth.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: auth_report
+        with:
+          name: live-authorization-${{ github.run_id }}-${{ github.run_attempt }}
+          path: auth/auth.json
+          if-no-files-found: error
+          retention-days: 30
+  reserve:
+    needs: [prepare, android, authorize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      mode: ${{ steps.state.outputs.mode }}
+      signed_artifact_id: ${{ steps.state.outputs.signed_artifact_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: trusted
+      - name: Verify independent prepare receipt bytes
+        env:
+          APPROVAL_B64: ${{ needs.prepare.outputs.receipt_b64 }}
+        run: |
+          printf '%s' "$APPROVAL_B64" | base64 --decode > approval.json
+          cmp trusted/receipt.json approval.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.authorize.outputs.report_artifact }}
+          path: auth
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.android.outputs.report_artifact }}
+          path: android
+      - name: Verify exact live authorization and Android gate evidence
+        env:
+          AUTH_B64: ${{ needs.authorize.outputs.report_b64 }}
+          ANDROID_SHA256: ${{ needs.android.outputs.report_sha256 }}
+        run: |
+          printf '%s' "$AUTH_B64" | base64 --decode > authorization.json
+          cmp auth/auth.json authorization.json
+          [[ "$ANDROID_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$ANDROID_SHA256" android/android-report.json | sha256sum --check -
+      - name: Reserve a globally unique release state
+        id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -B tools/registry_cli.py state-reserve --root . --repo "$GITHUB_REPOSITORY" --request trusted/request.json --receipt trusted/receipt.json --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --authorization auth/auth.json --android-report android/android-report.json --out state.json
+          python - <<'PY'
+          import json,os,re
+          b=json.load(open('state.json'))
+          mode=b['mode']
+          assert mode in ('new','resume','published')
+          artifact=str(b.get('signedArtifactId') or '')
+          assert mode=='new' and not artifact or mode in ('resume','published') and re.fullmatch('[1-9][0-9]*',artifact)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write(f'mode={mode}\nsigned_artifact_id={artifact}\n')
+          PY
+  sign:
+    needs: [prepare, android, authorize, reserve]
+    if: needs.reserve.outputs.mode == 'new'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: theme-signing
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_id: ${{ steps.signed.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: trusted
+      - name: Verify independent prepare receipt bytes
+        env:
+          APPROVAL_B64: ${{ needs.prepare.outputs.receipt_b64 }}
+        run: |
+          printf '%s' "$APPROVAL_B64" | base64 --decode > approval.json
+          cmp trusted/receipt.json approval.json
+      - name: Sign only independently approved bytes
+        env:
+          PRIVATE_KEY: ${{ secrets.THEME_OFFICIAL_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${PRIVATE_KEY:?missing production signing secret}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/theme-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$PRIVATE_KEY" > "$key"
+          unset PRIVATE_KEY
+          mkdir signed
+          python -B tools/package_pipeline.py sign-approved --prepared trusted/prepared.zip --receipt trusted/receipt.json --approval approval.json --private-key "$key" --public-key tools/official-1.der --out signed/signed.jdtheme --metadata signed/signed-receipt.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: signed
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          retention-days: 90
+  freeze:
+    needs: [prepare, reserve, sign]
+    if: needs.reserve.outputs.mode == 'new'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: trusted
+      - name: Verify independent prepare receipt bytes
+        env:
+          APPROVAL_B64: ${{ needs.prepare.outputs.receipt_b64 }}
+        run: |
+          printf '%s' "$APPROVAL_B64" | base64 --decode > approval.json
+          cmp trusted/receipt.json approval.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact_id }}
+          path: signed
+      - name: Freeze exact signed artifact in durable release state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_ID: ${{ needs.sign.outputs.artifact_id }}
+        run: |
+          python -B tools/registry_cli.py state-freeze --root . --repo "$GITHUB_REPOSITORY" --request trusted/request.json --receipt trusted/receipt.json --signed-receipt signed/signed-receipt.json --artifact-id "$SIGNED_ID" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --out state.json
+  publish:
+    needs: [prepare, android, authorize, reserve, sign, freeze]
+    if: >-
+      ${{ always() && !cancelled() &&
+          needs.prepare.result == 'success' && needs.android.result == 'success' &&
+          needs.authorize.result == 'success' && needs.reserve.result == 'success' &&
+          ((needs.reserve.outputs.mode == 'new' && needs.sign.result == 'success' && needs.freeze.result == 'success') ||
+          ((needs.reserve.outputs.mode == 'resume' || needs.reserve.outputs.mode == 'published') && needs.sign.result == 'skipped' && needs.freeze.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: theme-publishing
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      report_artifact: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: trusted
+      - name: Verify independent prepare receipt bytes
+        env:
+          APPROVAL_B64: ${{ needs.prepare.outputs.receipt_b64 }}
+        run: |
+          printf '%s' "$APPROVAL_B64" | base64 --decode > approval.json
+          cmp trusted/receipt.json approval.json
+      - name: Resolve exact existing signed artifact, including previous run
+        id: frozen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.reserve.outputs.mode }}
+          NEW_ID: ${{ needs.sign.outputs.artifact_id }}
+          PRIOR_ID: ${{ needs.reserve.outputs.signed_artifact_id }}
+        run: |
+          if [ "$MODE" = new ]; then id=$NEW_ID; else id=$PRIOR_ID; fi
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > artifact.json
+          run=$(jq -er 'select(.expired == false) | .workflow_run.id' artifact.json)
+          [[ "$run" =~ ^[1-9][0-9]*$ ]]
+          printf 'artifact_id=%s\nrun_id=%s\n' "$id" "$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.frozen.outputs.artifact_id }}
+          run-id: ${{ steps.frozen.outputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: signed
+      - name: Publish with restricted per-theme App access after revalidation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_CLIENT_ID: ${{ vars.THEME_PUBLISHER_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.THEME_PUBLISHER_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${APP_CLIENT_ID:?missing publishing App client ID}" "${APP_PRIVATE_KEY:?missing publishing App secret}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/publisher-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$APP_PRIVATE_KEY" > "$key"
+          unset APP_PRIVATE_KEY
+          mkdir report
+          python -B tools/registry_cli.py publish --root . --repo "$GITHUB_REPOSITORY" --request trusted/request.json --receipt trusted/receipt.json --package signed/signed.jdtheme --signed-receipt signed/signed-receipt.json --app-client-id "$APP_CLIENT_ID" --app-private-key "$key" --report report/publish-report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: report
+        with:
+          name: publish-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: report/publish-report.json
+          if-no-files-found: error
+          retention-days: 90
+  record:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --requirement requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.publish.outputs.report_artifact }}
+          path: report
+      - name: Independently verify public asset and record published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -B tools/registry_cli.py state-published --root . --repo "$GITHUB_REPOSITORY" --report report/publish-report.json --out state.json

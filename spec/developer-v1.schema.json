@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "developer v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordVersion",
+    "githubUserId",
+    "githubLogin",
+    "displayName",
+    "status",
+    "verifiedAt"
+  ],
+  "properties": {
+    "recordVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "githubUserId": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$"
+    },
+    "githubLogin": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "status": {
+      "enum": [
+        "active",
+        "suspended",
+        "revoked"
+      ]
+    },
+    "verifiedAt": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 64
+    }
+  }
+}

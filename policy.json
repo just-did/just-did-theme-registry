@@ -1,0 +1,11 @@
+{
+  "policyVersion": 1,
+  "registryRepository": "just-did/just-did-theme-registry",
+  "maintainerIds": [
+    "34212276"
+  ],
+  "productionEnabled": false,
+  "stateBranch": "release-state",
+  "androidCommit": "cbbb65646180ea2aefb51c7bf48889594223fac9",
+  "requireImmutableReleases": true
+}

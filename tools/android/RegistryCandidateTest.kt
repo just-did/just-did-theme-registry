@@ -1,0 +1,143 @@
+package com.zhouyp.justdid.ui.theme
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.rememberNavController
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.zhouyp.justdid.data.theme.StrictJson
+import com.zhouyp.justdid.data.theme.ThemePackageVerifier
+import com.zhouyp.justdid.data.theme.ThemeTrust
+import com.zhouyp.justdid.domain.theme.*
+import com.zhouyp.justdid.domain.model.*
+import com.zhouyp.justdid.domain.repository.*
+import com.zhouyp.justdid.ui.home.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/** Trusted registry overlay; no candidate code nor production data is loaded. */
+@RunWith(AndroidJUnit4::class)
+class RegistryCandidateTest {
+    @get:Rule val compose = createComposeRule()
+    private val marker = "Registry fixture literal @{jd_day_title}"
+    private val saved = AtomicReference<String?>(null)
+    private val connected = MutableStateFlow(false)
+    private val pushed = AtomicInteger(0)
+    private val today = LocalDate.now()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun candidate(block: (ThemeSnapshot)->Unit) {
+        val tmp = Files.createTempDirectory(context.cacheDir.toPath(),"registry-candidate-").toFile()
+        try {
+            val archive = File(tmp,"candidate.jdtheme")
+            InstrumentationRegistry.getInstrumentation().context.assets.open("registry/candidate.jdtheme").use { input ->
+                archive.outputStream().use { input.copyTo(it) }
+            }
+            val validator = ThemeRuntimeValidator(DtcgResolver(),context)
+            val verifier = ThemePackageVerifier(ThemeTrust { null },8,validator::validate)
+            val denied = File(tmp,"denied").apply { mkdir() }
+            assertTrue("Unsigned candidate must not pass verified-only policy",
+                runCatching { verifier.verifyAndExtract(archive,denied,false) }.isFailure)
+            val snapshot = verifier.verifyAndExtract(archive,File(tmp,"extracted").apply { mkdir() },true)
+            assertEquals("unsigned-personal",snapshot.manifest.keyId)
+            assertEquals(ThemeVerification.UNVERIFIED,snapshot.verification)
+            block(snapshot)
+        } finally { tmp.deleteRecursively() }
+    }
+
+    @Test fun unsignedCandidateUsesRealAndroidVerifierAndBothAppearances() = candidate { snapshot ->
+        ThemeRuntimeValidator(DtcgResolver(),context).validate(snapshot)
+    }
+
+    @Test fun light320NativeHomeAndDynamicDiary() = render(false)
+    @Test fun dark320NativeHomeAndDynamicDiary() = render(true)
+
+    private fun render(dark:Boolean) = candidate { snapshot ->
+        val v2=ThemeCompatibility.VISUAL_V2 in snapshot.manifest.requiredCapabilities
+        val resolved=DtcgResolver().resolve(snapshot.globalJson,dark)
+        val local=ThemeLayout.localColors(snapshot.homeJson,dark)
+        val prepared=PreparedTheme(snapshot,resolved,
+            ThemeLayout.check(snapshot.homeJson,LayoutScope.HOME,snapshot.assetDir,v2,local.keys),
+            ThemeLayout.check(snapshot.dayHeaderJson?:BuiltInTheme.legacyDay(context),LayoutScope.DAY,snapshot.assetDir,v2&&snapshot.dayHeaderJson!=null,local.keys),
+            ThemeLayout.check(snapshot.entryJson?:BuiltInTheme.legacyEntry(context),LayoutScope.ENTRY,snapshot.assetDir,v2&&snapshot.entryJson!=null,local.keys),
+            HomeVisualStyle.parse(StrictJson.parse(snapshot.homeJson).asJsonObject,dark,resolvedHomeStyle(resolved).bindings(),snapshot.assetDir),
+            local,dark)
+        val failed=AtomicReference<String?>(null)
+        val healthy=AtomicInteger()
+        val session=ThemeSession(prepared,1,true,{true},{healthy.incrementAndGet()},{failed.set(it)})
+        val vm=HomeViewModel(
+            homeRepository=object:HomeRepository {
+                override suspend fun saveRecord(content:String){saved.set(content)}
+                override suspend fun getContentDates()=listOf(today,today.minusDays(1))
+                override suspend fun getDailyDisplay(date:LocalDate)=DailyDisplay(date,listOf(
+                    RecordGroup("09:15",listOf(marker+" multilingual 中文\nsecond line"),RecordSource.REPORT),
+                    RecordGroup("10:30",listOf("Pending fixture"),RecordSource.STAGING)
+                ))
+            },
+            connectionRepository=object:ConnectionRepository {
+                override val isConnected=connected
+                override suspend fun connectToMaster(url:String)=false
+                override fun startPolling()=Unit
+                override fun stopPolling()=Unit
+            },
+            pushRepository=object:PushRepository {
+                override suspend fun push():PushResult { pushed.incrementAndGet();return PushResult.NoData }
+                override suspend fun discardBatch(batchId:String)=Unit
+            },
+            dailyReportRepository=object:DailyReportRepository {
+                override val cacheUsage=MutableStateFlow(0L)
+                override suspend fun refreshCacheUsage()=Unit
+                override suspend fun fetch(dates:List<LocalDate>)=FetchResult.Success
+                override suspend fun fetchIndex(dates:List<LocalDate>)=FetchIndexResult.Success(emptyList())
+                override suspend fun clear(dates:List<LocalDate>)=Unit
+                override suspend fun clearBefore(cutoff:LocalDate)=Unit
+                override suspend fun getReportStatus():Map<LocalDate,Int> = emptyMap()
+            })
+        compose.setContent {
+            MaterialTheme(colorScheme=resolved.colors,typography=resolved.typography,shapes=resolved.shapes){
+                CompositionLocalProvider(LocalThemeSession provides session){
+                    Box(Modifier.width(320.dp).fillMaxHeight()){
+                        HomeScreen(rememberNavController(),vm,singleDateMode=prepared.home.week,
+                            collapseTimeHeaders=true,visualStyle=prepared.visualStyle,
+                            renderer={scope->
+                                val admitted=rememberAdmittedTheme(session,true,{true})
+                                if(admitted!=null)DynamicHome(scope,admitted,true,{true})
+                            })
+                    }
+                }
+            }
+        }
+        compose.waitUntil(30_000) { failed.get()!=null || (healthy.get()>0 &&
+            compose.onAllNodesWithText(marker,substring=true,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()) }
+        assertNull("Actual renderer reported an error",failed.get())
+        assertTrue("Required native slots did not reach render health",healthy.get()>0)
+        compose.onNodeWithText(marker,substring=true,useUnmergedTree=true).assertIsDisplayed()
+        compose.onNodeWithText("Pending fixture",substring=true,useUnmergedTree=true).assertIsDisplayed()
+        compose.onNodeWithTag("home-action-scan").assertIsDisplayed()
+        compose.onNodeWithTag("home-action-calendar").assertIsDisplayed()
+        compose.onNodeWithTag("home-action-manage").assertIsDisplayed()
+        compose.onNodeWithTag("home-compose-input").assertIsDisplayed().performTextInput("Registry input")
+        compose.onNodeWithTag("home-record").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(10_000){saved.get()=="Registry input"}
+        compose.runOnIdle { connected.value=true }
+        compose.onNodeWithTag("home-action-push").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitUntil(10_000){pushed.get()>0}
+        compose.waitForIdle()
+        assertNull("Subsequent dynamic rendering failed",failed.get())
+    }
+}

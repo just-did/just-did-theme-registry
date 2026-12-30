@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JustDid theme manifest v1 (author package)",
+  "description": "Canonical signed external theme manifest. Runtime ZIP/signature/semantic checks are additional.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "homeContractVersion",
+    "globalFormat",
+    "id",
+    "name",
+    "author",
+    "version",
+    "displayVersion",
+    "minAppVersionCode",
+    "minRendererVersion",
+    "requiredCapabilities",
+    "global",
+    "home",
+    "keyId",
+    "files"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "homeContractVersion": {
+      "const": 1
+    },
+    "globalFormat": {
+      "const": "DTCG-2025.10"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 80,
+      "pattern": "^(?!builtin\\.)[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$"
+    },
+    "name": {
+      "$ref": "#/$defs/displayName"
+    },
+    "author": {
+      "$ref": "#/$defs/displayName"
+    },
+    "version": {
+      "$ref": "#/$defs/positiveInt"
+    },
+    "displayVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "minAppVersionCode": {
+      "$ref": "#/$defs/positiveInt"
+    },
+    "minRendererVersion": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "home.week.v1",
+          "diary.dynamic.v1",
+          "assets.local.v1",
+          "layout.visual.v2",
+          "assets.variant.v1"
+        ]
+      },
+      "contains": {
+        "const": "diary.dynamic.v1"
+      }
+    },
+    "global": {
+      "const": "global.json"
+    },
+    "home": {
+      "const": "home.json"
+    },
+    "diaryTemplates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dayHeader": {
+          "const": "diary/day-header.json"
+        },
+        "entry": {
+          "const": "diary/entry.json"
+        }
+      }
+    },
+    "preview": {
+      "type": "string",
+      "pattern": "^assets/[A-Za-z0-9_-][A-Za-z0-9._-]{0,74}\\.(?:png|webp)$"
+    },
+    "keyId": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Signer identifier; unsigned-personal is reserved for personal packages without manifest.sig. A keyId alone establishes no trust."
+    },
+    "files": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 98,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/file"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "const": "global.json"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "const": "home.json"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "positiveInt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "allOf": [
+        {
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+        },
+        {
+          "pattern": "\\S"
+        }
+      ]
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 180,
+          "pattern": "^(?:global\\.json|home\\.json|diary/(?:day-header|entry)\\.json|assets/[A-Za-z0-9_-][A-Za-z0-9._-]{0,74}\\.(?:png|webp))$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31457280
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "diaryTemplates"
+        ],
+        "properties": {
+          "diaryTemplates": {
+            "required": [
+              "dayHeader"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "contains": {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "properties": {
+                "path": {
+                  "const": "diary/day-header.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "diaryTemplates"
+        ],
+        "properties": {
+          "diaryTemplates": {
+            "required": [
+              "entry"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "files": {
+            "contains": {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "properties": {
+                "path": {
+                  "const": "diary/entry.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "requiredCapabilities": {
+            "contains": {
+              "const": "layout.visual.v2"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "minRendererVersion": {
+            "const": 2
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "minRendererVersion": {
+            "const": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "requiredCapabilities": {
+            "contains": {
+              "const": "assets.variant.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "minRendererVersion": {
+            "const": 2
+          },
+          "requiredCapabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "layout.visual.v2"
+                }
+              },
+              {
+                "contains": {
+                  "const": "assets.local.v1"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

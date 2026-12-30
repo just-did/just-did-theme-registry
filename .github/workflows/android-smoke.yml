@@ -1,0 +1,66 @@
+name: Registry Android smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --requirement requirements.txt
+      - name: Make synthetic unsigned package
+        run: |
+          mkdir -p evidence
+          python -B tools/theme_pack.py pack-unsigned --src tests/fixtures/android-candidate/src --id fixture.registry-smoke --name 'Registry smoke fixture' --author 'JustDid test' --min-app 8 --out evidence/candidate.jdtheme
+          python -B tools/theme_pack.py check-unsigned --package evidence/candidate.jdtheme
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: just-did/just-did-app
+          ref: cbbb65646180ea2aefb51c7bf48889594223fac9
+          path: pinned-android
+          persist-credentials: false
+      - name: Boot dedicated disposable API35 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --list > "$RUNNER_TEMP/sdk-packages"
+          platform=android-37
+          if grep -Eq '^[[:space:]]*platforms;android-37\.0[[:space:]]' "$RUNNER_TEMP/sdk-packages"; then platform=android-37.0; fi
+          "$sdk" --install "platforms;$platform" 'build-tools;36.0.0' 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
+          test -s "$ANDROID_HOME/platforms/$platform/android.jar"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name registry-ci --package 'system-images;android-35;google_apis;x86_64'
+          mkdir -p evidence
+          nohup "$ANDROID_HOME/emulator/emulator" -avd registry-ci -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > evidence/emulator.log 2>&1 &
+          timeout 300 adb -s emulator-5554 wait-for-device
+          timeout 300 bash -c 'until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb -s emulator-5554 shell input keyevent 82
+      - name: Run actual Android validation and native rendering
+        run: |
+          python -B tools/android_validate.py --package evidence/candidate.jdtheme --android-dir pinned-android --device emulator-5554 --report evidence/android-report.json
+          python - <<'PY'
+          import hashlib,json,pathlib
+          b=json.loads(pathlib.Path('evidence/android-report.json').read_text())
+          p=pathlib.Path('evidence/candidate.jdtheme')
+          assert b['status']=='passed' and b['testsExpected']==b['testsPassed']==3 and b['verification']=='UNVERIFIED'
+          assert b['androidCommit']=='cbbb65646180ea2aefb51c7bf48889594223fac9' and b['packageSha256']==hashlib.sha256(p.read_bytes()).hexdigest()
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: registry-android-smoke
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 14
