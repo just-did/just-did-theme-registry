@@ -1,0 +1,13 @@
+{
+  "recordVersion": 1,
+  "themeId": "justdid.week",
+  "kind": "official",
+  "repositoryId": "1518284455",
+  "repositoryOwnerId": "317537264",
+  "repositoryFullName": "just-did/jdat-week-style",
+  "authorizedDeveloperIds": [
+    "34212276"
+  ],
+  "status": "active",
+  "description": "按周浏览日历，每次显示选中日期的日报；蓝色标题、日落装饰与清晰状态。"
+}

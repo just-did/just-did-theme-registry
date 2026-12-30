@@ -1,0 +1,13 @@
+{
+  "recordVersion": 1,
+  "themeId": "justdid.list",
+  "kind": "official",
+  "repositoryId": "1518284066",
+  "repositoryOwnerId": "317537264",
+  "repositoryFullName": "just-did/jdat-minimal-list-style",
+  "authorizedDeveloperIds": [
+    "34212276"
+  ],
+  "status": "active",
+  "description": "轻量清单布局、左侧时间与右侧日报正文，适合专注记录。不提供统计信息。"
+}

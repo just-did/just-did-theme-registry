@@ -1,0 +1,13 @@
+{
+  "recordVersion": 1,
+  "themeId": "justdid.chat",
+  "kind": "official",
+  "repositoryId": "1518284261",
+  "repositoryOwnerId": "317537264",
+  "repositoryFullName": "just-did/jdat-chat-style",
+  "authorizedDeveloperIds": [
+    "34212276"
+  ],
+  "status": "active",
+  "description": "紫色对话气泡和头像，时间与同步状态跟随真实日报记录。"
+}
