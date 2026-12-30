@@ -31,3 +31,9 @@
 ### Preflight trust boundary
 
 The automatic PR check is advisory and runs the base checkout with read-only permissions and no secrets. The protected main workflow can independently run `Registry PR preflight` via `workflow_dispatch` for a specific open PR number; it fetches the exact PR head and request blob through GitHub API, never executes the PR code. An advisory check or manually dispatched preflight is not signing authorization. The production flow independently requires the actual merged maintainer-approved PR, exact immutable request/commit and live authorization before any secret or target write.
+
+## 正式配置就绪检查（不签包、不发布）
+
+在正式 App 注册与两个环境凭据由管理员直接配置后，保持 `productionEnabled=false`，手动运行 `Production configuration readiness`（`production-readiness.yml`，main-only）。两项需分别通过 `theme-publishing` / `theme-signing` 环境审批；RSA 仅 GET `/app` 验证实际 App 身份及最小权限，不要求先有目标仓或安装；ECDSA 仅派生公钥与已固定 official-1 DER 比较，不产生主题签名。可选择 `all`、`app`、`signing` 单独核验，默认两项全部；两个报告仅保留公开元数据/指纹，零仓写入，不能以就绪结果冒充具体主题授权或正式发布批准。此步骤以后可在更换配置时复用。
+
+确认正式 App 的可安装范围、每次真实目标仓的授权均遵循单仓原则。没有具体获审发布请求时，维持生产开关关闭；不要为了配置就绪临时创建测试仓、重新开放旧测试凭据、签任何真实主题。
