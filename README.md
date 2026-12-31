@@ -2,7 +2,7 @@
 
 公开的 JustDid Android 主题规范、开发者和主题登记、可信校验打包、受控签发发布及目录维护。主题源码和正式 Release 独立存于各主题仓；中央 Registry 不托管正式主题资产、不执行外部仓代码、不公开私钥。
 
-**当前状态：** 八个官方主题与一个社区主题均已正式发行 v1.0.0，并收录 [正式目录](https://github.com/just-did/just-did-theme-registry/blob/release-state/catalog.json)。[JustDid 门户主题市场](https://just-did.zhouyp.top/themes.html) 已上线，支持交互预览并指向各主题仓。正式 App 与官方签名配置经过真实发布链路验证；无获准任务时保持 `productionEnabled=false`。
+**当前状态：** 九个官方主题与一个社区主题均已正式发行 v1.0.0，并收录 [正式目录](https://github.com/just-did/just-did-theme-registry/blob/release-state/catalog.json)。[JustDid 门户主题市场](https://just-did.zhouyp.top/themes.html) 已上线，支持交互预览并指向各主题仓。正式 App 与官方签名配置经过真实发布链路验证；无获准任务时保持 `productionEnabled=false`。
 
 兼容基线：Android v1.3.1 / code9、Home Contract 1、Renderer 2、DTCG-2025.10。
 
