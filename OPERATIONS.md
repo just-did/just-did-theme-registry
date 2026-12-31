@@ -2,7 +2,7 @@
 
 **适用对象：中央 Registry 维护者及密钥管理员。** 作者制作主题见 [主题开发手册](https://github.com/just-did/just-did-theme-template/blob/main/docs/主题开发手册.md)，作者提交登记与版本申请见 [主题注册与发布手册](docs/主题注册与发布手册.md)。
 
-实际基线：Android v1.3.1（code9，固定 commit cbbb65646180ea2aefb51c7bf48889594223fac9）、Home Contract 1、Renderer 2、DTCG-2025.10。八套官方主题和一套社区主题 v1.0.0 已经真实 Android 校验、官方签名、不可变 Release、公开下载验签并收录；旧内部 v1/v6 候选另行归档，不是公开版本。个人仓绿聊试点已通过用户实机验收，真正不同账号的独立审核和自动触发尚待首例。无获准任务时 productionEnabled=false 为正常待机；[门户主题市场](https://just-did.zhouyp.top/themes.html) 已上线。
+实际基线：Android v1.3.1（code9，固定 commit cbbb65646180ea2aefb51c7bf48889594223fac9）、Home Contract 1、Renderer 2、DTCG-2025.10。九套官方主题和一套社区主题 v1.0.0 已经真实 Android 校验、官方签名、不可变 Release、公开下载验签并收录；旧内部 v1/v6 候选另行归档，不是公开版本。个人仓绿聊试点已通过用户实机验收，真正不同账号的独立审核和自动触发尚待首例。无获准任务时 productionEnabled=false 为正常待机；[门户主题市场](https://just-did.zhouyp.top/themes.html) 已上线。
 
 ## 1. 职责与信任边界
 
@@ -20,13 +20,13 @@
 
 ## 2. 正式配置管理
 
-正式 App、两环境和 official-1 已用于八套官方主题和个人仓绿聊首发。以下为维护、重新配置及恢复时的操作，不要求每次发布重建 App 或密钥。
+正式 App、两环境和 official-1 已用于九套官方主题和个人仓绿聊首发。以下为维护、重新配置及恢复时的操作，不要求每次发布重建 App 或密钥。
 
 ### 2.1 GitHub 权限和保护
 
 1. 保持 Registry main 和 release-state 的实际保护：禁止强推和删除，管理员也受规则约束；main 仅通过 PR 和实际 core/validate 必需检查修改。单维护者无法自我批准时不伪造第二人审核；外部作者版本仍需独立真实维护者 APPROVED，维护者自身请求才有明确可信 manual dispatch 例外。
 2. policy.json 的 maintainerIds 必须为真实可信维护者数字 ID；不擅改 allowlist、stateBranch=release-state、requireImmutableReleases=true 或 pinned Android commit。生产开关默认 false，针对明确获准版本经独立保护 PR 启用。
-3. 正式组织 App 是公开的 justdid-theme-publisher，只需要 Metadata read / Contents read-write，不启用无关 webhook、不增加 Administration 或 Workflows，不使用作者 PAT。目标作者在自己的账号选 only selected repository；正式组织安装已选八套官方主题仓，绿聊试点另由个人账户安装并授权其唯一主题仓；不给 Registry、门户、手机端无关写权限。
+3. 正式组织 App 是公开的 justdid-theme-publisher，只需要 Metadata read / Contents read-write，不启用无关 webhook、不增加 Administration 或 Workflows，不使用作者 PAT。目标作者在自己的账号选 only selected repository；正式组织安装已选九套官方主题仓，绿聊试点另由个人账户安装并授权其唯一主题仓；不给 Registry、门户、手机端无关写权限。
 4. 每个目标仓须启用不可变 Release，建议 v* tag 禁止更新/删除和 main 保护。设置由真实作者/管理员完成，App 不扩大 Administration。若不满足不可变政策，不假称可以正式收录。
 
 ### 2.2 Secret 配置、审批及公开信任锚
@@ -162,4 +162,4 @@ python -B -m unittest discover -s tests -p 'test_*.py' -v
 
 实际个人仓案例见 [绿聊风格 v1.0.0](https://github.com/zhouyp001/jdat-green-chat-style/releases/tag/v1.0.0)，对应 [登记 #27](https://github.com/just-did/just-did-theme-registry/pull/27)、[登记授权 #28](https://github.com/just-did/just-did-theme-registry/pull/28)、[版本申请 #29](https://github.com/just-did/just-did-theme-registry/pull/29) 和 [签发运行 52887024550](https://github.com/just-did/just-did-theme-registry/actions/runs/52887024550)。该运行按已存在的维护者自身请求规则手动触发，Android gate 3/3、八个 job 全部成功，官方单次签名、公开验签与目录收录均已核实。作者与维护者为同一 GitHub 账号，不得将此试点当作不同账号独立审核或自动触发已验收的证明。生产恢复关闭；正常外部作者准入规则不变。
 
-本机核心和九套正式主题验收不等于独立第三方跨账号完整首次验收；仅在实际运行通过后更新记录。本次文档整理不改变任何既有工作流、密钥、包协议或 Android 代码。
+本机核心和十套正式主题验收不等于独立第三方跨账号完整首次验收；仅在实际运行通过后更新记录。本次文档整理不改变任何既有工作流、密钥、包协议或 Android 代码。
